@@ -1,0 +1,195 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # SkySend v3.4.0 by Skyfay is a
+    # self-hosted, end-to-end
+    # encrypted file and note
+    # sharing service: files and
+    # notes are encrypted in the
+    # browser before upload, the
+    # server only stores ciphertext,
+    # and shares expire by time or
+    # download limit. Packaged
+    # unmodified from the upstream
+    # author's Docker Hub image
+    # skyfay/skysend:v3.4.0,
+    # version-pinned for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not latest.
+    # One container with its own
+    # SQLite database; no external
+    # database or service is needed.
+    # Licence: AGPL-3.0 (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt); SkySend
+    # is developed by Skyfay and its
+    # contributors.
+    #
+    # WARNING - NO AUTHENTICATION:
+    # SkySend has no accounts and
+    # this package does not enable
+    # the optional OIDC login, so
+    # ANYONE who can reach this port
+    # can upload files and create
+    # notes, and anyone holding a
+    # share link can download. Keep
+    # it on your trusted LAN only.
+    # Never publish it to the
+    # internet: no port forwarding,
+    # no public reverse proxy, no
+    # tunnel. The limits below
+    # (500 MB per upload, shares
+    # expire within 24 hours, 1 GB
+    # per sender per day, 5 GB
+    # total storage, file requests
+    # disabled) bound the damage on
+    # a LAN; they do not make a
+    # public instance safe.
+    image: skyfay/skysend:v3.4.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Two mounts inside the single
+    # app data folder: data is /data
+    # (SQLite database of share
+    # metadata, encrypted notes,
+    # branding folder and temporary
+    # upload chunks) and uploads is
+    # /uploads (the encrypted file
+    # blobs). Everything the server
+    # stores stays in these two
+    # folders on this NAS. Shares
+    # are deleted automatically when
+    # they expire or reach their
+    # download limit; deleting the
+    # app data folder deletes every
+    # share and note. Keep the app
+    # data folder and any backup of
+    # it private: although file and
+    # note contents are encrypted in
+    # the browser and the server
+    # never sees the keys, the
+    # metadata (sizes, expiry times,
+    # download counts) is in the
+    # database.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+      - /Volume1/DockerAppData/__APP_ID__/uploads:/uploads
+    # Web interface:
+    # http://<NAS>:18679/ (port 3000
+    # inside the container). This
+    # package serves plain HTTP on
+    # your LAN. File and note
+    # contents are encrypted in the
+    # browser before upload and the
+    # decryption key travels in the
+    # share link fragment, which
+    # browsers never send to the
+    # server, but the page itself is
+    # delivered over unencrypted
+    # HTTP, so only use it on a LAN
+    # you trust. No other port is
+    # published.
+    ports:
+      - "18679:3000"
+    # Environment, all verified
+    # against the v3.4.0 source and
+    # a live container:
+    # BASE_URL is required by the
+    # upstream config or the server
+    # refuses to start. It names the
+    # public origin for CORS, the
+    # WebSocket upload origin check
+    # and links in API responses;
+    # the web interface itself
+    # builds share links from the
+    # address you opened, so on a
+    # LAN the localhost placeholder
+    # below still gives correct
+    # share links. The one visible
+    # effect is that browser uploads
+    # use the HTTP chunked transport
+    # instead of WebSocket, because
+    # the LAN origin does not match
+    # BASE_URL; uploads work either
+    # way (verified live). If you
+    # put SkySend behind your own
+    # HTTPS reverse proxy on the
+    # LAN, set BASE_URL to that
+    # exact origin and restart.
+    # ENABLED_SERVICES=file,note
+    # turns file requests off: a
+    # request link would let anyone
+    # holding it upload into an
+    # inbox, which is extra abuse
+    # surface a LAN package does
+    # not need. The limits are the
+    # safe-side defaults described
+    # above: upstream defaults are
+    # 2 GB per upload, expiry up to
+    # 7 days, unlimited quota and
+    # unlimited total storage.
+    # Note view options drop the
+    # unlimited (0) choice and
+    # default to burn-after-reading.
+    # No OIDC, S3 or other external
+    # service is configured, and no
+    # secret is set here: with OIDC
+    # off there is no credential to
+    # protect. PUID/PGID are the
+    # upstream defaults; see the
+    # user note below.
+    environment:
+      - BASE_URL=http://localhost:18679
+      - ENABLED_SERVICES=file,note
+      - FILE_MAX_SIZE=500MB
+      - FILE_EXPIRE_OPTIONS_SEC=300,3600,86400
+      - FILE_DEFAULT_EXPIRE_SEC=86400
+      - FILE_DOWNLOAD_OPTIONS=1,2,3,4,5,10,20
+      - FILE_DEFAULT_DOWNLOAD=1
+      - FILE_UPLOAD_QUOTA_BYTES=1GB
+      - FILE_UPLOAD_QUOTA_WINDOW=86400
+      - STORAGE_MAX_SIZE=5GB
+      - NOTE_EXPIRE_OPTIONS_SEC=300,3600,86400
+      - NOTE_DEFAULT_EXPIRE_SEC=86400
+      - NOTE_VIEW_OPTIONS=1,2,3,5,10,20,50,100
+      - NOTE_DEFAULT_VIEWS=1
+      - PUID=1001
+      - PGID=1001
+    # The upstream image has no USER:
+    # its entrypoint must start as
+    # root to chown /data and
+    # /uploads to the skysend user
+    # (1001:1001, PUID/PGID above)
+    # and then drops privileges to
+    # that user with su-exec before
+    # starting the server, so the
+    # server itself never runs as
+    # root. Starting the container
+    # directly as 1001 would break
+    # the entrypoint (chown and
+    # su-exec both need root), which
+    # is why user is 0:0 here with a
+    # declared root exemption. No
+    # privileged mode, no extra
+    # capability, no device and no
+    # docker socket is used.
+    user: "0:0"
+    # Healthcheck probes the
+    # upstream /api/health endpoint
+    # with the Node runtime that is
+    # already in the image (the same
+    # probe as the image's built-in
+    # HEALTHCHECK), verified live to
+    # return HTTP 200.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)throw r;process.exit(0)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18679
+    protocol: http
