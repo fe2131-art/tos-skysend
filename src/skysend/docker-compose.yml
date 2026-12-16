@@ -156,25 +156,15 @@ services:
       - NOTE_DEFAULT_VIEWS=1
       - PUID=1001
       - PGID=1001
-    # The upstream image has no USER:
-    # its entrypoint must start as
-    # root to chown /data and
-    # /uploads to the skysend user
-    # (1001:1001, PUID/PGID above)
-    # and then drops privileges to
-    # that user with su-exec before
-    # starting the server, so the
-    # server itself never runs as
-    # root. Starting the container
-    # directly as 1001 would break
-    # the entrypoint (chown and
-    # su-exec both need root), which
-    # is why user is 0:0 here with a
-    # declared root exemption. No
-    # privileged mode, no extra
-    # capability, no device and no
-    # docker socket is used.
-    user: "0:0"
+      - SKIP_CHOWN=true
+    # Non-root: the container runs as the skysend user
+    # 1001:1001 (PUID/PGID above; the image creates this
+    # user at build time). With SKIP_CHOWN=true the
+    # entrypoint skips its chown and su-exec drops to the
+    # same user, so the server never runs as root. No
+    # privileged mode, no extra capability, no device and
+    # no docker socket is used.
+    user: "1001:1001"
     # Healthcheck probes the
     # upstream /api/health endpoint
     # with the Node runtime that is
